@@ -143,7 +143,20 @@ if __name__ == '__main__':
             out[i] = fggs.indices.einsum([z_reshaped, z_conj], inputs, [i], ring).to_dense().real
         print(out)
     else:
-        print(z)
+        # it is assumed for a quantum program that z.numel() is 2^n and z.ndim = 1
+        assert(z.ndim == 1 and (z.numel() & (z.numel()-1) == 0) and z.numel() != 0)
+        qubit_num = z.numel().bit_length() - 1
+        qubits = [2] * qubit_num
+        z_reshaped = z.reshape(qubits)
+        inputs = [range(qubit_num)] * 2
+        out = torch.zeros((qubit_num, 2))
+        z_conj = fggs.indices.PatternedTensor(torch.conj(z_reshaped.physical),
+                                              z_reshaped.paxes,
+                                              z_reshaped.vaxes,
+                                              z_reshaped.default.conjugate())
+        for i in range(qubit_num):
+            out[i] = fggs.indices.einsum([z_reshaped, z_conj], inputs, [i], ring).to_dense().real
+        print(out)
 
     if (args.grad_all or args.grad or args.expect) and len(fgg.factors) > 0:
         f = (z.to_dense() * out_weights).sum()
