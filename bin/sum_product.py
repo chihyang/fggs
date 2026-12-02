@@ -42,6 +42,7 @@ if __name__ == '__main__':
     ap.add_argument('-d', dest='double', action='store_true', help='use double-precision floating-point')
     ap.add_argument('-p', dest='pretty', action='store_true', help='pretty print weights together with the value names')
     ap.add_argument('-j', dest='j_precompute', action='store_true', help='precompute products while solving the Jacobian (faster for rules with many edges)')
+    ap.add_argument('--marginal', dest='marginal', action='store_true', help='compute marginal distribution for a vector output of shape 2**n, specifically for quantum simulation')
     ap.add_argument('--tikz', metavar='<file>', dest='tikz', default=None, help='convert the input JSON to tikz and write the output to the given file')
 
     args = ap.parse_args()
@@ -126,6 +127,21 @@ if __name__ == '__main__':
             print(tensor_to_dict_string(args.pretty, fgg, el, zel))
     elif args.grad or args.grad_all:
         print(tensor_to_dict_string(args.pretty, fgg, fgg.start, z.to_dense()))
+    elif args.marginal:
+        # it is assumed for a quantum program that z.numel() is 2^n and z.ndim = 1
+        assert(z.ndim == 1 and (z.numel() & (z.numel()-1) == 0) and z.numel() != 0)
+        qubit_num = z.numel().bit_length() - 1
+        qubits = [2] * qubit_num
+        z_reshaped = z.reshape(qubits)
+        inputs = [range(qubit_num)] * 2
+        out = torch.zeros((qubit_num, 2))
+        z_conj = fggs.indices.PatternedTensor(torch.conj(z_reshaped.physical),
+                                              z_reshaped.paxes,
+                                              z_reshaped.vaxes,
+                                              z_reshaped.default.conjugate())
+        for i in range(qubit_num):
+            out[i] = fggs.indices.einsum([z_reshaped, z_conj], inputs, [i], ring).to_dense().real
+        print(out)
     else:
         print(z)
 
