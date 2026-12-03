@@ -10,6 +10,15 @@ def error(s):
     print('error:', s, file=sys.stderr)
     exit(1)
 
+def positive_int(s):
+    try:
+        value = int(s)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid positive integer: {s}")
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"invalid positive integer: {s}")
+    return value
+
 def string_to_tensor(s, name="tensor", shape=None):
     try:
         j = json.loads(s)
@@ -42,8 +51,10 @@ if __name__ == '__main__':
     ap.add_argument('-d', dest='double', action='store_true', help='use double-precision floating-point')
     ap.add_argument('-p', dest='pretty', action='store_true', help='pretty print weights together with the value names')
     ap.add_argument('-j', dest='j_precompute', action='store_true', help='precompute products while solving the Jacobian (faster for rules with many edges)')
-    ap.add_argument('--marginal', dest='marginal', action='store_true', help='compute marginal distribution for a vector output of shape 2**n, specifically for quantum simulation')
     ap.add_argument('--tikz', metavar='<file>', dest='tikz', default=None, help='convert the input JSON to tikz and write the output to the given file')
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument('--marginal', dest='marginal', action='store_true', help='compute marginal distribution for a vector output of shape 2**n, specifically for quantum simulation, mutually exclusive with --amplitude')
+    group.add_argument('--amplitude', dest='amplitude', type=positive_int, nargs='?', const=128, default=None, metavar='<number>', help='compute amplitudes of at most <number> locations for a vector output of shape 2**n, specifically for quantum simulation (default: 128), mutually exclusive with --marginal')
 
     args = ap.parse_args()
     if args.double: torch.set_default_dtype(torch.float64)
@@ -127,6 +138,16 @@ if __name__ == '__main__':
             print(tensor_to_dict_string(args.pretty, fgg, el, zel))
     elif args.grad or args.grad_all:
         print(tensor_to_dict_string(args.pretty, fgg, fgg.start, z.to_dense()))
+    elif args.amplitude is not None:
+        # it is assumed for a quantum program that z.numel() is 2^n and z.ndim = 1
+        # and we access at most args.amplitude locations
+        assert(z.ndim == 1 and (z.numel() & (z.numel()-1) == 0) and z.numel() != 0)
+        amplitude_number = min(z.numel(), args.amplitude)
+        locations = [v * z.numel() // amplitude_number for v in range(amplitude_number)]
+        out = torch.zeros((amplitude_number,), dtype=ring_type)
+        for i, l in enumerate(locations):
+            out[i] = z[l].to_dense()
+        print(out)
     elif args.marginal:
         # it is assumed for a quantum program that z.numel() is 2^n and z.ndim = 1
         assert(z.ndim == 1 and (z.numel() & (z.numel()-1) == 0) and z.numel() != 0)
